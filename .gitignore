@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+.env
+.secrets/
+*.log
+.DS_Store
+# Personal bundle image with baked-in secrets (never commit)
+Dockerfile.bundle

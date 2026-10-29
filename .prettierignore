@@ -1,0 +1,17 @@
+# Build output
+dist/
+
+# Dependencies
+node_modules/
+
+# Test coverage
+coverage/
+
+# Lockfile (handled by npm)
+package-lock.json
+
+# Agent skills — external knowledge base, not project source
+.agents/
+.github/
+
+

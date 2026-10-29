@@ -1,0 +1,45 @@
+services:
+  gitlab-mcp-server:
+    build: .
+    ports:
+      - '3000:3000'
+    secrets:
+      - gitlab_token
+      - mcp_auth_token
+    environment:
+      - LOG_LEVEL=info
+      - GITLAB_BASE_URL=${GITLAB_BASE_URL:-https://gitlab.com/api/v4}
+    env_file:
+      - .env
+    restart: unless-stopped
+
+  gitlab-mcp-bash:
+    build:
+      context: .
+      target: builder
+    volumes:
+      - .:/app
+      - dev_node_modules:/app/node_modules
+    working_dir: /app
+    stdin_open: true
+    tty: true
+    command: sh
+    environment:
+      - NODE_ENV=development
+      - GITLAB_BASE_URL=${GITLAB_BASE_URL:-https://gitlab.com/api/v4}
+    env_file:
+      - .env
+    secrets:
+      - gitlab_token
+      - mcp_auth_token
+    profiles:
+      - dev
+
+secrets:
+  gitlab_token:
+    file: ./.secrets/gitlab_token
+  mcp_auth_token:
+    file: ./.secrets/mcp_auth_token
+
+volumes:
+  dev_node_modules:
