@@ -18,6 +18,8 @@ describe('discussion capability tool exposure', () => {
       args: ['--import', 'tsx', 'src/server.ts', '--stdio'],
       stderr: 'pipe',
       env: {
+        GITLAB_BASE_URL: 'https://gitlab.example/api/v4',
+        GITLAB_ALLOWED_ORIGIN: 'https://gitlab.example',
         MCP_CAPABILITY_PROFILE: profile,
         GITLAB_DISCUSSION_WRITE_ENABLED: enabled,
         MCP_AUTH_TOKEN: 'offline-profile-test',
@@ -35,9 +37,46 @@ describe('discussion capability tool exposure', () => {
         expect(names).not.toContain('create_mr_inline_discussion');
       }
       if (!expected.length) {
-        const result = await client.callTool({ name: 'create_mr_discussion_reply', arguments: {} });
+        const result = await client.callTool({
+          name: 'create_mr_discussion_reply',
+          arguments: {},
+        });
         expect(result.isError).toBe(true);
       }
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe('controlled approval capability exposure', () => {
+  it.each([
+    ['reviewer', 'true', false],
+    ['mr_approver', 'false', false],
+    ['mr_approver', 'true', true],
+  ] as const)('%s approval opt-in %s', async (profile, enabled, expected) => {
+    const client = new Client({ name: 'approval-profile-check', version: '1' });
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', 'tsx', 'src/server.ts', '--stdio'],
+      stderr: 'pipe',
+      env: {
+        GITLAB_BASE_URL: 'https://gitlab.example/api/v4',
+        GITLAB_ALLOWED_ORIGIN: 'https://gitlab.example',
+        MCP_CAPABILITY_PROFILE: profile,
+        GITLAB_APPROVAL_WRITE_ENABLED: enabled,
+        MCP_AUTH_TOKEN: 'offline-profile-test',
+        LOG_LEVEL: 'fatal',
+      },
+    });
+    try {
+      await client.connect(transport);
+      const names = (await client.listTools()).tools.map((t) => t.name);
+      expect(names.includes('approve_mr_revision_checked')).toBe(expected);
+      expect(names).toContain('get_mr_approval_context');
+      expect(names).not.toContain('approve_mr');
+      expect(names).not.toContain('resolve_mr_discussion');
+      expect(names).not.toContain('create_mr_internal_note');
     } finally {
       await client.close();
     }

@@ -3,6 +3,7 @@ import { type GitLabClient } from '../gitlab/client.js';
 import { type McpToolResult } from '../utils/errors.js';
 import {
   checkDiscussionRevision,
+  checkDiscussionFreshness,
   discussionPath,
   discussionWriteAllowed,
   discussionWriteSchema,
@@ -31,6 +32,8 @@ export async function createMrDiscussionReply(
     if (before.error) return before.error;
     const context = await checkDiscussionRevision(client, input);
     if (context.error) return context.error;
+    const changed = await checkDiscussionFreshness(client, input, before.value);
+    if (changed) return changed;
     const marker = input.body.match(/<!-- UER-RES\/v1:[A-Za-z0-9._:-]+ -->/g);
     if (marker && marker.length !== 1)
       return writeError('INVALID_INPUT', 'Reply must have exactly one stable resolution marker');

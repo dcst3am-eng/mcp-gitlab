@@ -93,3 +93,9 @@
 
 [Unreleased]: https://gitlab.com/compare/v1.0.0...HEAD
 [1.0.0]: https://gitlab.com/releases/tag/v1.0.0
+
+## Unreleased — UER GitLab Operations
+
+- Добавлены read-only `get_mr_approval_context` и opt-in `mr_approver` profile с `approve_mr_revision_checked`: SHA binding, synchronization/actor/rules checks, read-after-write и идемпотентность.
+- Discussion writes дополнены digest-binding и повторным чтением notes непосредственно перед записью.
+- CE API gaps обрабатываются fail-closed; legacy Approve не является fallback. Live write E2E новой реализации не выполнялся.

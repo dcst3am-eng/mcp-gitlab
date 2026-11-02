@@ -34,7 +34,13 @@ function fixture(
 ) {
   const client = new GitLabClient();
   const notes = [
-    { id: 100, body: 'Original finding', author: { id: 83 }, resolvable: true, resolved: false },
+    {
+      id: 100,
+      body: 'Original finding',
+      author: { id: 83 },
+      resolvable: true,
+      resolved: false,
+    },
   ];
   let posts = 0,
     puts = 0,
@@ -91,7 +97,9 @@ function fixture(
         sha: options.changedHead ? 'e'.repeat(40) : head,
       });
     if (path.includes('/repository/branches/'))
-      return success({ commit: { id: expectedRevision.target_branch_head_sha } });
+      return success({
+        commit: { id: expectedRevision.target_branch_head_sha },
+      });
     if (path.endsWith('/discussions/existing')) {
       reads++;
       if (options.failReadback && posts)
@@ -149,7 +157,10 @@ describe('existing discussion lifecycle', () => {
     const f = fixture({ lostPost: true });
     const result = await createMrDiscussionReply(f.client, { ...input, body });
     expect(result.isError).toBeUndefined();
-    expect(JSON.parse(result.content[0]!.text)).toMatchObject({ id: 101, verified: true });
+    expect(JSON.parse(result.content[0]!.text)).toMatchObject({
+      id: 101,
+      verified: true,
+    });
     await createMrDiscussionReply(f.client, { ...input, body });
     expect(f.counts().posts).toBe(1);
   });
@@ -189,5 +200,36 @@ describe('existing discussion lifecycle', () => {
     expect((await createMrDiscussionReply(f.client, { ...input, body })).isError).toBe(true);
     expect((await resolveMrDiscussion(f.client, { ...input, confirm: false })).isError).toBe(true);
     expect(f.counts()).toMatchObject({ posts: 0, puts: 0 });
+  });
+});
+
+describe('discussion write freshness', () => {
+  it('rejects unexpected discussion digest before resolution', async () => {
+    const f = fixture();
+    const result = await resolveMrDiscussion(f.client, {
+      ...input,
+      expectedDiscussionSha256: 'f'.repeat(64),
+    });
+    expect(result.isError).toBe(true);
+    expect(f.counts().puts).toBe(0);
+  });
+  it('rejects a reply arriving during the MR revision read', async () => {
+    const f = fixture();
+    const normal = vi.mocked(f.client.request).getMockImplementation()!;
+    vi.mocked(f.client.request).mockImplementation(async (...args) => {
+      const result = await normal(...args);
+      if (args[0] === 'user')
+        f.notes.push({
+          id: 999,
+          body: 'new evidence',
+          author: { id: 83 },
+          resolvable: true,
+          resolved: false,
+        });
+      return result;
+    });
+    const result = await resolveMrDiscussion(f.client, input);
+    expect(result.isError).toBe(true);
+    expect(f.counts().puts).toBe(0);
   });
 });

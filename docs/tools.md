@@ -488,3 +488,19 @@ State остаётся неизменным. Подписанная Hybrid Polic
 reply и resolve. Наличие capability само по себе не даёт workflow разрешения.
 Сериализация защищает параллельные вызовы в одном MCP-процессе; между разными
 процессами оператор должен запускать один контролируемый workflow для discussion.
+
+## UER: controlled Approval и discussion freshness
+
+`get_mr_approval_context` читает фактические actor/membership, ревизии, MR approval state, settings/rules и готовность diff. Не утверждает, что выполнены независимое ревью, Evidence Validation или CI. При непроверенной edition/revision и недоступных обязательных EE settings/rules возвращает `constraints_verified=false`. Точная подтверждённая CE версия использует отдельный source-backed capability profile, описанный ниже.
+
+`approve_mr_revision_checked` доступен только с `MCP_CAPABILITY_PROFILE=mr_approver` и `GITLAB_APPROVAL_WRITE_ENABLED=true`. Вход: numeric `projectId`, positive `mrIid`, `confirm=true`, полный `expectedRevision` (`base_sha`, `start_sha`, `head_sha`, `target_branch_head_sha`, `diff_version_id`). Перед POST проверяет actual actor, effective approval permissions, author/committer restrictions, reauthentication, collected diff с `patch_id_sha`, отсутствие незавершённой синхронизации и актуальные revisions. POST `/approve` передаёт `sha`, без transport retries. После записи повторно читает approvals и revision; успех требует actual approving user на том же HEAD. Повтор распознаёт уже применённое действие. Legacy `approve_mr` не используется как fallback. Подписанную policy и технические gate проверяет parent Toolkit; низкоуровневый tool не заменяет их.
+
+Для `create_mr_discussion_reply` и `resolve_mr_discussion` добавлен необязательный `expectedDiscussionSha256`: SHA-256 UTF-8 JSON-массива `[id, author.id, body, updated_at или null, system===true]` по всем notes в порядке API. Toolkit передаёт digest оценённых notes. MCP сверяет его и повторно читает discussion после revision/identity read перед записью. GitLab не предоставляет атомарный conditional PUT по digest, поэтому короткое внешнее окно гонки остаётся; изменение HEAD при Approval дополнительно защищено серверным параметром `sha`.
+
+Новый write profile не активирован глобально. Reviewer остаётся read-only, Merge capability не добавлена. Контрольный live write E2E требует отдельного разрешённого policy scope и подтверждения объекта; диагностика `388!6266` выполнялась только в preflight и закончилась ожидаемым DENY.
+
+### GitLab CE 18.11.12: actual approval eligibility
+
+Provider `gitlab-ce-18.11.12` активируется только после свежего API `/version` с `enterprise=false`, версией `18.11.12` и точной известной revision `592c6ce238b` (либо её полным SHA). Entity `user_can_approve` и CE ApprovalService используют один upstream predicate. Поэтому effective eligibility проверяется через API фактического actor; EE endpoints не опрашиваются и обозначаются `not_applicable_ce`, а не «настройки разрешают». Source: [CE Approvable exact revision](https://gitlab.com/gitlab-org/gitlab-foss/-/blob/592c6ce238b6ade2469aaf1bb7e6adb9921aba95/app/models/concerns/approvable.rb).
+
+Signed policy, scope, state, actor и SHA gates остаются обязательными. Неизвестные CE version/revision, недоказанная edition, неполный/ложный eligibility блокируют запись. Для EE используются настоящие settings/rules. Ошибки endpoints различаются как `authentication_failed` (401), `authorization_failed` (403), `not_found_unknown_cause` (404) и `unavailable_unknown_cause`; 404 не определяет edition. `approved` не доказывает approval фактического пользователя: подтверждается его ID в `approved_by` и согласованное `user_has_approved`.

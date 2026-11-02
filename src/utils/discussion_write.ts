@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { type GitLabClient } from '../gitlab/client.js';
 import { getGitLabWriteContext } from '../tools/controlled_discussions.js';
@@ -23,6 +24,11 @@ export const discussionWriteSchema = z.object({
       diff_version_id: z.number().int().positive().describe('Reviewed diff version ID'),
     })
     .describe('Complete revision observed by the trusted workflow'),
+  expectedDiscussionSha256: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional()
+    .describe('Assessed discussion note digest'),
   confirm: z.boolean().describe('Explicit permission to perform this operation'),
 });
 export type DiscussionWriteInput = z.infer<typeof discussionWriteSchema>;
@@ -34,6 +40,8 @@ export const discussionSchema = z.object({
         id: z.number().int().positive(),
         body: z.string(),
         author: z.object({ id: z.number().int().positive() }),
+        updated_at: z.string().optional(),
+        system: z.boolean().optional(),
         resolvable: z.boolean(),
         resolved: z.boolean().nullish(),
       }),
@@ -99,15 +107,23 @@ export async function checkDiscussionRevision(
   const value = JSON.parse(response.content[0]?.text ?? '{}') as {
     project_id: number;
     revision: Record<string, unknown>;
-    user: { id: number };
+    user: { id: number; state: string; locked: boolean };
+    membership: { user_id: number; state: string; access_level: number };
   };
   if (
+    value.user.state !== 'active' ||
+    value.user.locked !== false ||
+    value.membership.user_id !== value.user.id ||
+    value.membership.state !== 'active' ||
+    value.membership.access_level < 30 ||
     String(value.project_id) !== input.projectId ||
     Object.entries(input.expectedRevision).some(
       ([key, expected]) => value.revision[key] !== expected,
     )
   )
-    return { error: writeError('STALE_REVIEW', 'MR revision changed before discussion write') };
+    return {
+      error: writeError('STALE_REVIEW', 'MR revision changed before discussion write'),
+    };
   return { actorId: value.user.id };
 }
 
@@ -126,4 +142,36 @@ export async function withDiscussionWrite(
   } finally {
     if (pending.get(key) === current) pending.delete(key);
   }
+}
+
+export function discussionDigest(discussion: z.infer<typeof discussionSchema>): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify(
+        discussion.notes.map((note) => [
+          note.id,
+          note.author.id,
+          note.body,
+          note.updated_at ?? null,
+          note.system === true,
+        ]),
+      ),
+    )
+    .digest('hex');
+}
+export async function checkDiscussionFreshness(
+  client: GitLabClient,
+  input: DiscussionWriteInput,
+  before: z.infer<typeof discussionSchema>,
+): Promise<McpToolResult | undefined> {
+  if (
+    input.expectedDiscussionSha256 !== undefined &&
+    discussionDigest(before) !== input.expectedDiscussionSha256
+  )
+    return writeError('STALE_DISCUSSION', 'Discussion differs from the assessed notes');
+  const fresh = await readDiscussion(client, input);
+  if (fresh.error) return fresh.error;
+  if (JSON.stringify(fresh.value) !== JSON.stringify(before))
+    return writeError('STALE_DISCUSSION', 'Discussion changed before write');
+  return undefined;
 }

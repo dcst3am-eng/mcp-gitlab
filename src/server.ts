@@ -1,3 +1,9 @@
+import {
+  getMrApprovalContext,
+  getMrApprovalContextSchema,
+  approveMrRevisionChecked,
+  approveMrRevisionCheckedSchema,
+} from './tools/controlled_approval.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -56,9 +62,14 @@ const PORT = Number(process.env.PORT) || 3000;
 const IS_STDIO = process.argv.includes('--stdio');
 const capabilityProfile = process.env.MCP_CAPABILITY_PROFILE ?? 'reviewer';
 if (
-  !['legacy', 'reviewer', 'state_writer', 'review_publisher', 'discussion_writer'].includes(
-    capabilityProfile,
-  )
+  ![
+    'legacy',
+    'reviewer',
+    'state_writer',
+    'review_publisher',
+    'discussion_writer',
+    'mr_approver',
+  ].includes(capabilityProfile)
 ) {
   throw new Error('Unknown MCP_CAPABILITY_PROFILE');
 }
@@ -115,6 +126,20 @@ const MCP_AUTH_TOKEN = getMcpAuthToken();
  * Adding a new tool only requires a single entry here — no other files change.
  */
 function registerTools(mcpServer: McpServer, gitlabClient: GitLabClient) {
+  mcpServer.tool(
+    'get_mr_approval_context',
+    'Read actual approval identity, rules, settings and revision',
+    getMrApprovalContextSchema.shape,
+    (args) => getMrApprovalContext(gitlabClient, args),
+  );
+  if (capabilityProfile === 'mr_approver' && process.env.GITLAB_APPROVAL_WRITE_ENABLED === 'true') {
+    mcpServer.tool(
+      'approve_mr_revision_checked',
+      'Approve reviewed SHA with GitLab readback',
+      approveMrRevisionCheckedSchema.shape,
+      (args) => approveMrRevisionChecked(gitlabClient, args),
+    );
+  }
   mcpServer.tool('list_open_mrs', 'List open merge requests', listOpenMrsSchema.shape, (args) =>
     listOpenMrs(gitlabClient, args),
   );
