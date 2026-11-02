@@ -62,6 +62,7 @@ docker build -t gitlab-mr-review-mcp .
     "run", "-i", "--rm",
     "--network", "host",
     "-e", "GITLAB_BASE_URL=https://gitlab.example.com/api/v4",
+    "-e", "GITLAB_ALLOWED_ORIGIN=https://gitlab.example.com",
     "-e", "GITLAB_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx",
     "gitlab-mr-review-mcp",
     "node", "dist/server.js", "--stdio"
@@ -81,6 +82,7 @@ docker build -t gitlab-mr-review-mcp .
     "--network", "host",
     "-v", "/Users/yourname/Projects/GitLab/.secrets:/app/.secrets:ro",
     "-e", "GITLAB_BASE_URL=https://gitlab.example.com/api/v4",
+    "-e", "GITLAB_ALLOWED_ORIGIN=https://gitlab.example.com",
     "gitlab-mr-review-mcp",
     "node", "dist/server.js", "--stdio"
   ]
@@ -107,6 +109,7 @@ npm install && npm run build
   "args": ["/path/to/project/dist/server.js", "--stdio"],
   "env": {
     "GITLAB_BASE_URL": "https://gitlab.example.com/api/v4",
+    "GITLAB_ALLOWED_ORIGIN": "https://gitlab.example.com",
     "GITLAB_TOKEN": "glpat-xxxxxxxxxxxxxxxxxxxx"
   }
 }
@@ -134,6 +137,7 @@ Cursor поддерживает MCP-серверы через конфигура
         "run", "-i", "--rm",
         "--network", "host",
         "-e", "GITLAB_BASE_URL=https://gitlab.example.com/api/v4",
+    "-e", "GITLAB_ALLOWED_ORIGIN=https://gitlab.example.com",
         "-e", "GITLAB_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx",
         "gitlab-mr-review-mcp",
         "node", "dist/server.js", "--stdio"
@@ -153,6 +157,7 @@ Cursor поддерживает MCP-серверы через конфигура
       "args": ["/path/to/project/dist/server.js", "--stdio"],
       "env": {
         "GITLAB_BASE_URL": "https://gitlab.example.com/api/v4",
+    "GITLAB_ALLOWED_ORIGIN": "https://gitlab.example.com",
         "GITLAB_TOKEN": "glpat-xxxxxxxxxxxxxxxxxxxx"
       }
     }
@@ -188,6 +193,7 @@ VS Code поддерживает MCP через расширение GitHub Copi
         "run", "-i", "--rm",
         "--network", "host",
         "-e", "GITLAB_BASE_URL=https://gitlab.example.com/api/v4",
+    "-e", "GITLAB_ALLOWED_ORIGIN=https://gitlab.example.com",
         "-e", "GITLAB_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx",
         "gitlab-mr-review-mcp",
         "node", "dist/server.js", "--stdio"
@@ -208,6 +214,7 @@ VS Code поддерживает MCP через расширение GitHub Copi
       "args": ["/path/to/project/dist/server.js", "--stdio"],
       "env": {
         "GITLAB_BASE_URL": "https://gitlab.example.com/api/v4",
+    "GITLAB_ALLOWED_ORIGIN": "https://gitlab.example.com",
         "GITLAB_TOKEN": "glpat-xxxxxxxxxxxxxxxxxxxx"
       }
     }
@@ -226,6 +233,7 @@ VS Code поддерживает MCP через расширение GitHub Copi
       "args": ["/path/to/project/dist/server.js", "--stdio"],
       "env": {
         "GITLAB_BASE_URL": "https://gitlab.example.com/api/v4",
+    "GITLAB_ALLOWED_ORIGIN": "https://gitlab.example.com",
         "GITLAB_TOKEN": "glpat-xxxxxxxxxxxxxxxxxxxx"
       }
     }
@@ -256,6 +264,7 @@ JetBrains IDE (IntelliJ IDEA, PHPStorm, WebStorm и др.) поддержива�
         "run", "-i", "--rm",
         "--network", "host",
         "-e", "GITLAB_BASE_URL=https://gitlab.example.com/api/v4",
+    "-e", "GITLAB_ALLOWED_ORIGIN=https://gitlab.example.com",
         "-e", "GITLAB_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx",
         "gitlab-mr-review-mcp",
         "node", "dist/server.js", "--stdio"
@@ -278,6 +287,7 @@ JetBrains IDE (IntelliJ IDEA, PHPStorm, WebStorm и др.) поддержива�
   ],
   "env": {
     "GITLAB_BASE_URL": "https://gitlab.example.com/api/v4",
+    "GITLAB_ALLOWED_ORIGIN": "https://gitlab.example.com",
     "GITLAB_TOKEN": "glpat-xxxxxxxxxxxxxxxxxxxx"
   }
 }
@@ -293,6 +303,7 @@ JetBrains IDE (IntelliJ IDEA, PHPStorm, WebStorm и др.) поддержива�
       "args": ["/path/to/project/dist/server.js", "--stdio"],
       "env": {
         "GITLAB_BASE_URL": "https://gitlab.example.com/api/v4",
+    "GITLAB_ALLOWED_ORIGIN": "https://gitlab.example.com",
         "GITLAB_TOKEN": "glpat-xxxxxxxxxxxxxxxxxxxx"
       }
     }
@@ -314,6 +325,7 @@ JetBrains IDE (IntelliJ IDEA, PHPStorm, WebStorm и др.) поддержива�
       "args": [
         "run", "-i", "--rm",
         "-e", "GITLAB_BASE_URL=https://gitlab.example.com/api/v4",
+    "-e", "GITLAB_ALLOWED_ORIGIN=https://gitlab.example.com",
         "-e", "GITLAB_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx",
         "gitlab-mr-review-mcp",
         "node", "dist/server.js", "--stdio"
@@ -331,6 +343,7 @@ JetBrains IDE (IntelliJ IDEA, PHPStorm, WebStorm и др.) поддержива�
   "args": ["run", "-i", "--rm", "gitlab-mr-review-mcp", "node", "dist/server.js", "--stdio"],
   "env": {
     "GITLAB_BASE_URL": "https://gitlab.example.com/api/v4",
+    "GITLAB_ALLOWED_ORIGIN": "https://gitlab.example.com",
     "GITLAB_TOKEN": "glpat-xxxxxxxxxxxxxxxxxxxx"
   }
 }

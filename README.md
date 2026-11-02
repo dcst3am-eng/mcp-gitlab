@@ -20,6 +20,7 @@ openssl rand -hex 24                > .secrets/mcp_auth_token
 
 # 2. Настройте URL (для корпоративного GitLab)
 echo "GITLAB_BASE_URL=https://gitlab.yourcompany.com/api/v4" > .env
+echo "GITLAB_ALLOWED_ORIGIN=https://gitlab.yourcompany.com" >> .env
 
 # 3. Запустите
 docker compose up -d
@@ -128,7 +129,9 @@ Personal Access Token вашего аккаунта GitLab.
 
 | Переменная         | Обязательна | По умолчанию                          | Описание                              |
 | ------------------ | ----------- | ------------------------------------- | ------------------------------------- |
-| `GITLAB_BASE_URL`  | —           | `https://gitlab.com/api/v4`           | URL GitLab API (Self-managed: задайте вручную) |
+| `GITLAB_BASE_URL` | Да | отсутствует | Явный GitLab API URL |
+| `GITLAB_ALLOWED_ORIGIN` | Да | отсутствует | Независимый доверенный origin: схема, host, port |
+| `GITLAB_ALLOW_INSECURE_HTTP` | Нет | `false` | Явное разрешение HTTP для точно закреплённого origin |
 | `GITLAB_TOKEN`     | —           | —                                     | GitLab PAT (если нет `.secrets/` файла) |
 | `MCP_AUTH_TOKEN`   | prod        | `dev-token` (только dev!)             | Bearer-токен для HTTP-эндпоинта       |
 | `LOG_LEVEL`        | —           | `info`                                | Уровень логирования: `debug`/`info`/`warn`/`error` |
@@ -164,6 +167,7 @@ Personal Access Token вашего аккаунта GitLab.
   "args": [
     "run", "-i", "--rm", "--network", "host",
     "-e", "GITLAB_BASE_URL=https://gitlab.example.com/api/v4",
+    "-e", "GITLAB_ALLOWED_ORIGIN=https://gitlab.example.com",
     "-e", "GITLAB_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx",
     "gitlab-mr-review-mcp",
     "node", "dist/server.js", "--stdio"
@@ -204,3 +208,5 @@ Personal Access Token вашего аккаунта GitLab.
 ## Лицензия
 
 MIT
+
+Подготовка origin pin, безопасная миграция и запрет redirects: [граница credentials](docs/credential-origin-boundary.md). Изменения клиента намеренно fail-closed для старого profile без origin pin.

@@ -99,3 +99,9 @@
 - Добавлены read-only `get_mr_approval_context` и opt-in `mr_approver` profile с `approve_mr_revision_checked`: SHA binding, synchronization/actor/rules checks, read-after-write и идемпотентность.
 - Discussion writes дополнены digest-binding и повторным чтением notes непосредственно перед записью.
 - CE API gaps обрабатываются fail-closed; legacy Approve не является fallback. Live write E2E новой реализации не выполнялся.
+
+## Unreleased — credential origin boundary
+
+- GitLabClient больше не выбирает fallback host; все HTTP методы требуют explicit API URL и независимый allowed origin до чтения credentials.
+- Redirect запрещены независимо от caller options; HTTP требует явного opt-in. Compose и примеры обновлены для fail-closed миграции.
+- Удалены response/error body и raw-diff sample из диагностических logs; добавлены synthetic origin/scheme/port/redirect/echo regression tests.

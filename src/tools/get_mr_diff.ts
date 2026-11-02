@@ -41,9 +41,6 @@ export async function getMrDiff(
       log.info(
         `Raw response for MR ${mrIid} is not a unified diff (possibly HTML or JSON). Falling back.`,
       );
-      if (diffText.trim().length > 0) {
-        log.debug(`Raw sample: ${diffText.trim().substring(0, 100)}`);
-      }
     }
   }
 

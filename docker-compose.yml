@@ -8,7 +8,9 @@ services:
       - mcp_auth_token
     environment:
       - LOG_LEVEL=info
-      - GITLAB_BASE_URL=${GITLAB_BASE_URL:-https://gitlab.com/api/v4}
+      - GITLAB_BASE_URL=${GITLAB_BASE_URL:?Set explicit GitLab API base URL}
+      - GITLAB_ALLOWED_ORIGIN=${GITLAB_ALLOWED_ORIGIN:?Pin the trusted GitLab origin}
+      - GITLAB_ALLOW_INSECURE_HTTP=${GITLAB_ALLOW_INSECURE_HTTP:-false}
     env_file:
       - .env
     restart: unless-stopped
@@ -26,7 +28,9 @@ services:
     command: sh
     environment:
       - NODE_ENV=development
-      - GITLAB_BASE_URL=${GITLAB_BASE_URL:-https://gitlab.com/api/v4}
+      - GITLAB_BASE_URL=${GITLAB_BASE_URL:?Set explicit GitLab API base URL}
+      - GITLAB_ALLOWED_ORIGIN=${GITLAB_ALLOWED_ORIGIN:?Pin the trusted GitLab origin}
+      - GITLAB_ALLOW_INSECURE_HTTP=${GITLAB_ALLOW_INSECURE_HTTP:-false}
     env_file:
       - .env
     secrets:

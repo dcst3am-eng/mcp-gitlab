@@ -1,3 +1,4 @@
+import { GitLabDestination, type DestinationOptions } from './destination.js';
 import fs from 'node:fs';
 import { log } from '../utils/logger.js';
 import { type Result, failure, success, createError, type AppError } from '../utils/errors.js';
@@ -39,25 +40,20 @@ class TokenBucket {
   }
 }
 
-export interface GitLabClientOptions {
-  baseUrl?: string;
+export interface GitLabClientOptions extends DestinationOptions {
   token?: string;
   tokenPath?: string;
 }
 
 export class GitLabClient {
-  private readonly baseUrl: string;
+  private readonly destination: GitLabDestination;
   private token: string | null = null;
   private readonly tokenPath: string;
   private readonly bucket: TokenBucket;
 
   constructor(options: GitLabClientOptions = {}) {
-    this.baseUrl = (
-      options.baseUrl ||
-      process.env.GITLAB_BASE_URL ||
-      'https://gitlab.com/api/v4'
-    ).replace(/\/$/, '');
-    log.info(`GitLab Client initialized with Base URL: ${this.baseUrl}`);
+    this.destination = new GitLabDestination(options);
+    log.info('GitLab client destination validated');
     this.tokenPath = options.tokenPath || '/run/secrets/gitlab_token';
     this.token = options.token || null;
     this.bucket = new TokenBucket(10, 600); // Capacity 10, 600 req/min
@@ -69,18 +65,18 @@ export class GitLabClient {
     // Priority 1: Docker Secrets (production / Docker Swarm)
     try {
       if (fs.existsSync(this.tokenPath)) {
-        log.info(`Reading GitLab token from Docker secret: ${this.tokenPath}`);
+        log.debug('Reading configured GitLab token secret');
         this.token = fs.readFileSync(this.tokenPath, 'utf8').trim();
         return this.token;
       }
-    } catch (error) {
-      log.error(`Failed to read token from ${this.tokenPath}`, error);
+    } catch {
+      log.error('Configured GitLab token secret unavailable');
     }
 
     // Priority 2: Local .secrets/ directory (developer workstation)
     const localSecret = './.secrets/gitlab_token';
     if (fs.existsSync(localSecret)) {
-      log.info(`Reading GitLab token from local secret file: ${localSecret}`);
+      log.debug('Reading local GitLab token secret');
       this.token = fs.readFileSync(localSecret, 'utf8').trim();
       return this.token;
     }
@@ -93,10 +89,7 @@ export class GitLabClient {
       return this.token;
     }
 
-    log.error(
-      'GitLab token not found. Provide it via GITLAB_TOKEN env var, ' +
-        `.secrets/gitlab_token file, or ${this.tokenPath} Docker secret.`,
-    );
+    log.error('GitLab token source is unavailable');
     throw new Error('GitLab token not found');
   }
 
@@ -107,8 +100,14 @@ export class GitLabClient {
     rawResponse = false,
     silentError = false,
   ): Promise<Result<T, AppError>> {
-    const url = path.startsWith('http') ? path : `${this.baseUrl}/${path.replace(/^\//, '')}`;
-    log.debug(`Making request to: ${url}`);
+    let url: URL;
+    try {
+      url = this.destination.resolve(path);
+    } catch {
+      return failure(
+        createError('GITLAB_DESTINATION_DENIED', 'GitLab request destination is not permitted'),
+      );
+    }
 
     await this.bucket.waitForToken();
 
@@ -126,7 +125,12 @@ export class GitLabClient {
     const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
     try {
-      const response = await fetch(url, { ...options, headers, signal: controller.signal });
+      const response = await fetch(url, {
+        ...options,
+        headers,
+        signal: controller.signal,
+        redirect: 'error',
+      });
       clearTimeout(timeoutId);
 
       if (response.ok) {
@@ -141,42 +145,33 @@ export class GitLabClient {
 
       if (response.status === 401 || response.status === 403) {
         if (!silentError) {
-          log.error(
-            `GitLab auth failed: ${response.status} ${response.statusText} for URL: ${url}`,
-          );
+          log.error(`GitLab authentication or authorization failed: ${response.status}`);
         }
         return failure(
-          createError('GITLAB_AUTH_ERROR', `GitLab auth failed: ${response.statusText}`, {
-            status: response.status,
-          }),
+          createError(
+            'GITLAB_AUTH_ERROR',
+            `GitLab authentication or authorization failed: ${response.status}`,
+            {
+              status: response.status,
+            },
+          ),
         );
       }
 
       if ((response.status === 429 || response.status >= 500) && retries > 0) {
         const backoff = Math.pow(2, 4 - retries) * 1000;
         if (!silentError) {
-          log.warn(`Retrying request to ${url} due to ${response.status}. Backoff: ${backoff}ms`);
+          log.warn(`Retrying GitLab request after status ${response.status}`);
         }
         await new Promise((resolve) => setTimeout(resolve, backoff));
         return this.request(path, options, retries - 1, rawResponse, silentError);
       }
 
-      const errorData = await response.text().catch(() => 'No error body');
-      if (!silentError) {
-        log.error(`GitLab API error: ${response.status} ${response.statusText} for URL: ${url}`, {
-          status: response.status,
-          body: errorData.substring(0, 500),
-        });
-      }
+      if (!silentError) log.error('GitLab API request failed', { status: response.status });
       return failure(
-        createError(
-          'GITLAB_API_ERROR',
-          `GitLab API error: ${response.status} ${response.statusText}`,
-          {
-            status: response.status,
-            body: errorData,
-          },
-        ),
+        createError('GITLAB_API_ERROR', `GitLab API request failed: ${response.status}`, {
+          status: response.status,
+        }),
       );
     } catch (error) {
       clearTimeout(timeoutId);
@@ -185,24 +180,18 @@ export class GitLabClient {
 
       if (!isTimeout && retries > 0) {
         const backoff = Math.pow(2, 4 - retries) * 1000;
-        if (!silentError) {
-          log.warn(`Retrying request to ${url} due to network error. Backoff: ${backoff}ms`, {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
+        if (!silentError) log.warn('Retrying GitLab request after network failure');
         await new Promise((resolve) => setTimeout(resolve, backoff));
         return this.request(path, options, retries - 1, rawResponse, silentError);
       }
 
       const message = isTimeout
         ? `Request timed out after ${FETCH_TIMEOUT_MS}ms`
-        : error instanceof Error
-          ? error.message
-          : String(error);
+        : 'GitLab network request failed';
       const code = isTimeout ? 'GITLAB_TIMEOUT_ERROR' : 'GITLAB_NETWORK_ERROR';
 
       if (!silentError) {
-        log.error(`GitLab ${isTimeout ? 'timeout' : 'network error'} for URL: ${url}`, {
+        log.error(`GitLab ${isTimeout ? 'timeout' : 'network error'}`, {
           error: message,
         });
       }
@@ -219,9 +208,14 @@ export class GitLabClient {
     let currentPath = path.includes('?') ? `${path}&per_page=100` : `${path}?per_page=100`;
 
     while (true) {
-      const url = currentPath.startsWith('http')
-        ? currentPath
-        : `${this.baseUrl}/${currentPath.replace(/^\//, '')}`;
+      let url: URL;
+      try {
+        url = this.destination.resolve(currentPath);
+      } catch {
+        return failure(
+          createError('GITLAB_DESTINATION_DENIED', 'GitLab request destination is not permitted'),
+        );
+      }
       await this.bucket.waitForToken();
       const token = this.ensureToken();
       const headers = new Headers(options.headers);
@@ -231,18 +225,20 @@ export class GitLabClient {
       const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
       try {
-        const response = await fetch(url, { ...options, headers, signal: controller.signal });
+        const response = await fetch(url, {
+          ...options,
+          headers,
+          signal: controller.signal,
+          redirect: 'error',
+        });
         clearTimeout(timeoutId);
 
         if (!response.ok) {
-          const errorBody = await response.text().catch(() => 'No body');
-          if (!silentError) {
-            log.error(`Failed to fetch page: ${response.status} for URL: ${url}`, {
-              body: errorBody.substring(0, 500),
-            });
-          }
+          if (!silentError) log.error('GitLab page request failed', { status: response.status });
           return failure(
-            createError('GITLAB_API_ERROR', `Failed to fetch page: ${response.status}`),
+            createError('GITLAB_API_ERROR', `Failed to fetch page: ${response.status}`, {
+              status: response.status,
+            }),
           );
         }
 
@@ -272,13 +268,11 @@ export class GitLabClient {
         const isTimeout = error instanceof Error && error.name === 'AbortError';
         const message = isTimeout
           ? `Request timed out after ${FETCH_TIMEOUT_MS}ms`
-          : error instanceof Error
-            ? error.message
-            : String(error);
+          : 'GitLab network request failed';
         const code = isTimeout ? 'GITLAB_TIMEOUT_ERROR' : 'GITLAB_NETWORK_ERROR';
 
         if (!silentError) {
-          log.error(`GitLab ${isTimeout ? 'timeout' : 'network error'} fetching page from ${url}`, {
+          log.error(`GitLab paginated ${isTimeout ? 'timeout' : 'network error'}`, {
             error: message,
           });
         }
@@ -313,7 +307,14 @@ export class GitLabClient {
     ) {
       return failure(createError('GITLAB_API_ERROR', 'Invalid pagination parameters'));
     }
-    const url = new URL(path.replace(/^\//, ''), `${this.baseUrl}/`);
+    let url: URL;
+    try {
+      url = this.destination.resolve(path);
+    } catch {
+      return failure(
+        createError('GITLAB_DESTINATION_DENIED', 'GitLab request destination is not permitted'),
+      );
+    }
     url.searchParams.set('page', String(page));
     url.searchParams.set('per_page', String(perPage));
     await this.bucket.waitForToken();
@@ -323,6 +324,7 @@ export class GitLabClient {
       const response = await fetch(url, {
         headers: { 'Private-Token': this.ensureToken() },
         signal: controller.signal,
+        redirect: 'error',
       });
       if (!response.ok) {
         return failure(
@@ -359,10 +361,8 @@ export class GitLabClient {
         nextPage: next ? Number(next) : null,
         complete: !next,
       });
-    } catch (error) {
-      return failure(
-        createError('GITLAB_NETWORK_ERROR', error instanceof Error ? error.message : String(error)),
-      );
+    } catch {
+      return failure(createError('GITLAB_NETWORK_ERROR', 'GitLab page network request failed'));
     } finally {
       clearTimeout(timeoutId);
     }

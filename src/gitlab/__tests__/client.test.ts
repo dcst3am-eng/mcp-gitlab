@@ -9,6 +9,8 @@ describe('GitLabClient', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('GITLAB_BASE_URL', 'https://gitlab.example/api/v4');
+    vi.stubEnv('GITLAB_ALLOWED_ORIGIN', 'https://gitlab.example');
     (fs.existsSync as ReturnType<typeof vi.fn>).mockReturnValue(true);
     (fs.readFileSync as ReturnType<typeof vi.fn>).mockReturnValue(token);
     vi.stubGlobal('fetch', vi.fn());
@@ -18,6 +20,8 @@ describe('GitLabClient', () => {
 
   afterEach(() => {
     delete process.env['GITLAB_TOKEN'];
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   it('should make a successful request', async () => {
@@ -35,8 +39,11 @@ describe('GitLabClient', () => {
     if (result.ok) {
       expect(result.value).toEqual(mockData);
     }
+    expect(String(vi.mocked(global.fetch).mock.calls[0]![0])).toContain(
+      'projects/1/merge_requests',
+    );
     expect(global.fetch).toHaveBeenCalledWith(
-      expect.stringContaining('projects/1/merge_requests'),
+      expect.any(URL),
       expect.objectContaining({
         headers: expect.any(Headers),
       }),
@@ -158,7 +165,7 @@ describe('GitLabClient', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.code).toBe('GITLAB_NETWORK_ERROR');
-      expect(result.error.message).toContain('network failure');
+      expect(result.error.message).toBe('GitLab network request failed');
     }
   });
 

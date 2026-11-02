@@ -39,8 +39,9 @@ cp .env.example .env  # если файл существует, иначе со�
 Минимальное содержимое `.env`:
 
 ```env
-# URL вашего GitLab API (по умолчанию: https://gitlab.com/api/v4)
+# Явно заданный API URL и независимый origin pin (fallback отсутствует)
 GITLAB_BASE_URL=https://gitlab.yourcompany.com/api/v4
+GITLAB_ALLOWED_ORIGIN=https://gitlab.yourcompany.com
 
 # Уровень логирования: debug | info | warn | error
 LOG_LEVEL=info
@@ -97,6 +98,7 @@ docker service create \
   --secret mcp_auth_token \
   --env LOG_LEVEL=info \
   --env GITLAB_BASE_URL=https://gitlab.yourcompany.com/api/v4 \
+  --env GITLAB_ALLOWED_ORIGIN=https://gitlab.yourcompany.com \
   --env NODE_ENV=production \
   --restart-condition on-failure \
   --restart-max-attempts 3 \
@@ -151,6 +153,7 @@ openssl rand -hex 24 > .secrets/mcp_auth_token
 export GITLAB_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx
 export MCP_AUTH_TOKEN=$(openssl rand -hex 24)
 export GITLAB_BASE_URL=https://gitlab.yourcompany.com/api/v4
+export GITLAB_ALLOWED_ORIGIN=https://gitlab.yourcompany.com
 export NODE_ENV=production
 ```
 

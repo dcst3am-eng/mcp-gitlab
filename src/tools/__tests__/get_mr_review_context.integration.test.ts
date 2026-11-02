@@ -59,7 +59,11 @@ describe('get_mr_review_context with the real paginated client', () => {
     );
 
     const result = await getMrReviewContext(
-      new GitLabClient({ token: 'test', baseUrl: 'https://gitlab.example/api/v4' }),
+      new GitLabClient({
+        token: 'test',
+        baseUrl: 'https://gitlab.example/api/v4',
+        allowedOrigin: 'https://gitlab.example',
+      }),
       { projectId: '1', mrIid: 7 },
     );
     expect(result.isError).toBeUndefined();
@@ -99,7 +103,11 @@ describe('get_mr_review_context with the real paginated client', () => {
     );
 
     const result = await getMrReviewContext(
-      new GitLabClient({ token: 'test', baseUrl: 'https://gitlab.example/api/v4' }),
+      new GitLabClient({
+        token: 'test',
+        baseUrl: 'https://gitlab.example/api/v4',
+        allowedOrigin: 'https://gitlab.example',
+      }),
       { projectId: '1', mrIid: 7 },
     );
     expect(result.isError).toBe(true);
@@ -139,7 +147,11 @@ describe('get_mr_review_context with the real paginated client', () => {
     );
 
     const result = await getMrReviewContext(
-      new GitLabClient({ token: 'test', baseUrl: 'https://gitlab.example/api/v4' }),
+      new GitLabClient({
+        token: 'test',
+        baseUrl: 'https://gitlab.example/api/v4',
+        allowedOrigin: 'https://gitlab.example',
+      }),
       { projectId: '1', mrIid: 7 },
     );
     expect(result.isError).toBe(true);
@@ -176,7 +188,11 @@ describe('get_mr_review_context with the real paginated client', () => {
     );
 
     const result = await getMrReviewContext(
-      new GitLabClient({ token: 'test', baseUrl: 'https://gitlab.example/api/v4' }),
+      new GitLabClient({
+        token: 'test',
+        baseUrl: 'https://gitlab.example/api/v4',
+        allowedOrigin: 'https://gitlab.example',
+      }),
       { projectId: '1', mrIid: 7 },
     );
     expect(result.isError).toBe(true);
@@ -214,7 +230,11 @@ describe('get_mr_review_context with the real paginated client', () => {
     );
 
     const result = await getMrReviewContext(
-      new GitLabClient({ token: 'test', baseUrl: 'https://gitlab.example/api/v4' }),
+      new GitLabClient({
+        token: 'test',
+        baseUrl: 'https://gitlab.example/api/v4',
+        allowedOrigin: 'https://gitlab.example',
+      }),
       { projectId: '1', mrIid: 7 },
     );
     expect(result.isError).toBe(true);

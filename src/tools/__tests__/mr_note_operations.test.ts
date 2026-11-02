@@ -3,7 +3,11 @@ import { GitLabClient } from '../../gitlab/client.js';
 import { createMrInternalNote, getMrNote, getMrNotesPage } from '../mr_note_operations.js';
 
 const client = () =>
-  new GitLabClient({ token: 'fixture', baseUrl: 'https://gitlab.example/api/v4' });
+  new GitLabClient({
+    token: 'fixture',
+    baseUrl: 'https://gitlab.example/api/v4',
+    allowedOrigin: 'https://gitlab.example',
+  });
 
 describe('bounded MR note operations', () => {
   afterEach(() => vi.unstubAllGlobals());
