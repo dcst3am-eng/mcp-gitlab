@@ -19,6 +19,8 @@ function fixture() {
     postApplied: true,
     postError: false,
     head: sha('c'),
+    targetBranch: 'master',
+    targetHead: sha('d'),
     versionReady: true,
     canApprove: true,
     reauth: false,
@@ -45,12 +47,13 @@ function fixture() {
     if (path === 'version') return success({ version: '18.11.12', enterprise: f.enterprise });
     if (path.endsWith('/members/all/83'))
       return success({ id: 83, state: 'active', access_level: f.member });
-    if (path.endsWith('/repository/branches/master')) return success({ commit: { id: sha('d') } });
+    if (path.endsWith(`/repository/branches/${f.targetBranch}`))
+      return success({ commit: { id: f.targetHead } });
     if (path.endsWith('/merge_requests/7'))
       return success({
         project_id: 388,
         iid: 7,
-        target_branch: 'master',
+        target_branch: f.targetBranch,
         sha: f.head,
         state: 'opened',
         draft: true,
@@ -179,6 +182,150 @@ describe('controlled approval', () => {
 });
 
 describe('approval races', () => {
+  it('reads the fresh target tip when the expected branch name and reviewed diff stay stable', async () => {
+    vi.stubEnv('MCP_CAPABILITY_PROFILE', 'interactive');
+    const { client, f } = fixture();
+    const normal = vi.mocked(client.request).getMockImplementation()!;
+    vi.mocked(client.request).mockImplementation(async (...args) => {
+      const result = await normal(...args);
+      if (args[0].endsWith('/merge_request_approval_setting')) f.targetHead = sha('e');
+      return result;
+    });
+
+    const result = await getMrApprovalContext(client, { ...input, expectedTargetBranch: 'master' });
+
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(result.content[0]!.text)).toMatchObject({
+      head_sha: sha('c'),
+      target_branch: 'master',
+      target_branch_head_sha: sha('e'),
+    });
+  });
+
+  it('approves the reviewed diff when only the explicitly bound target tip advances', async () => {
+    vi.stubEnv('MCP_CAPABILITY_PROFILE', 'interactive');
+    vi.stubEnv('GITLAB_APPROVAL_WRITE_ENABLED', 'true');
+    const { client, f } = fixture();
+    f.targetHead = sha('e');
+    const normal = vi.mocked(client.request).getMockImplementation()!;
+    vi.mocked(client.request).mockImplementation(async (...args) => {
+      const result = await normal(...args);
+      if (args[0].endsWith('/merge_request_approval_setting')) f.targetHead = sha('f');
+      if (args[0].endsWith('/approve') && args[1]?.method === 'POST') f.targetHead = sha('0');
+      return result;
+    });
+
+    const result = await approveMrRevisionChecked(client, {
+      ...input,
+      expectedTargetBranch: 'master',
+    });
+
+    expect(result.isError).toBeUndefined();
+    expect(JSON.parse(result.content[0]!.text)).toEqual({
+      approved_by_user_id: 83,
+      head_sha: sha('c'),
+      verified: true,
+    });
+    expect(f.posts).toEqual([JSON.stringify({ sha: sha('c') })]);
+  });
+
+  it('keeps strict target tip matching without an expected target branch', async () => {
+    vi.stubEnv('MCP_CAPABILITY_PROFILE', 'mr_approver');
+    vi.stubEnv('GITLAB_APPROVAL_WRITE_ENABLED', 'true');
+    const { client, f } = fixture();
+    f.targetHead = sha('e');
+
+    expect((await approveMrRevisionChecked(client, input)).isError).toBe(true);
+    expect(f.posts).toEqual([]);
+  });
+
+  it('rejects target tip relaxation in the standalone approver profile before any GitLab call', async () => {
+    vi.stubEnv('MCP_CAPABILITY_PROFILE', 'mr_approver');
+    vi.stubEnv('GITLAB_APPROVAL_WRITE_ENABLED', 'true');
+    const { client, f } = fixture();
+    f.targetHead = sha('e');
+    const branchBoundInput = { ...input, expectedTargetBranch: 'master' };
+
+    expect((await getMrApprovalContext(client, branchBoundInput)).isError).toBe(true);
+    expect((await approveMrRevisionChecked(client, branchBoundInput)).isError).toBe(true);
+    expect(client.request).not.toHaveBeenCalled();
+    expect(f.posts).toEqual([]);
+  });
+
+  it('rejects retargeting at the same HEAD and target tip during approval preflight', async () => {
+    vi.stubEnv('MCP_CAPABILITY_PROFILE', 'interactive');
+    vi.stubEnv('GITLAB_APPROVAL_WRITE_ENABLED', 'true');
+    const { client, f } = fixture();
+    const normal = vi.mocked(client.request).getMockImplementation()!;
+    vi.mocked(client.request).mockImplementation(async (...args) => {
+      const result = await normal(...args);
+      if (args[0].endsWith('/merge_request_approval_setting')) f.targetBranch = 'release';
+      return result;
+    });
+
+    const result = await approveMrRevisionChecked(client, {
+      ...input,
+      expectedTargetBranch: 'master',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(f.posts).toEqual([]);
+  });
+
+  it('rejects retargeting before approving at the same HEAD and target tip', async () => {
+    vi.stubEnv('MCP_CAPABILITY_PROFILE', 'interactive');
+    vi.stubEnv('GITLAB_APPROVAL_WRITE_ENABLED', 'true');
+    const { client, f } = fixture();
+    f.targetBranch = 'release';
+
+    const result = await approveMrRevisionChecked(client, {
+      ...input,
+      expectedTargetBranch: 'master',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(f.posts).toEqual([]);
+  });
+
+  it.each([undefined, 'master'])(
+    'does not verify a retargeted approval with branch binding %s',
+    async (expectedTargetBranch) => {
+      vi.stubEnv('MCP_CAPABILITY_PROFILE', 'interactive');
+      vi.stubEnv('GITLAB_APPROVAL_WRITE_ENABLED', 'true');
+      const { client, f } = fixture();
+      const normal = vi.mocked(client.request).getMockImplementation()!;
+      vi.mocked(client.request).mockImplementation(async (...args) => {
+        const result = await normal(...args);
+        if (args[0].endsWith('/approve') && args[1]?.method === 'POST') f.targetBranch = 'release';
+        return result;
+      });
+
+      const result = await approveMrRevisionChecked(client, {
+        ...input,
+        expectedTargetBranch,
+      });
+
+      expect(result.isError).toBe(true);
+      expect(f.posts).toHaveLength(1);
+    },
+  );
+
+  it('rejects a changed reviewed diff while allowing target tip drift', async () => {
+    vi.stubEnv('MCP_CAPABILITY_PROFILE', 'interactive');
+    vi.stubEnv('GITLAB_APPROVAL_WRITE_ENABLED', 'true');
+    const { client, f } = fixture();
+    f.targetHead = sha('e');
+
+    const result = await approveMrRevisionChecked(client, {
+      ...input,
+      expectedTargetBranch: 'master',
+      expectedRevision: { ...expectedRevision, start_sha: sha('f') },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(f.posts).toEqual([]);
+  });
+
   it('denies changed HEAD while reading approval settings', async () => {
     vi.stubEnv('MCP_CAPABILITY_PROFILE', 'mr_approver');
     vi.stubEnv('GITLAB_APPROVAL_WRITE_ENABLED', 'true');

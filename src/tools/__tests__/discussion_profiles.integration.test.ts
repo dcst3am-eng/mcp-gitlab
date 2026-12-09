@@ -28,9 +28,13 @@ describe('discussion capability tool exposure', () => {
     });
     try {
       await client.connect(transport);
-      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      const { tools } = await client.listTools();
+      const names = tools.map((tool) => tool.name);
       expect(names.filter((name) => discussionTools.includes(name))).toEqual(expected);
       expect(names).toContain('get_mr_discussion');
+      expect(tools.find(({ name }) => name === 'list_project_pipelines')).toMatchObject({
+        inputSchema: { required: ['projectId', 'ref', 'sha'] },
+      });
       if (profile === 'discussion_writer') {
         expect(names).not.toContain('approve_mr');
         expect(names).not.toContain('create_mr_internal_note');
@@ -54,6 +58,8 @@ describe('controlled approval capability exposure', () => {
     ['reviewer', 'true', false],
     ['mr_approver', 'false', false],
     ['mr_approver', 'true', true],
+    ['interactive', 'false', false],
+    ['interactive', 'true', true],
   ] as const)('%s approval opt-in %s', async (profile, enabled, expected) => {
     const client = new Client({ name: 'approval-profile-check', version: '1' });
     const transport = new StdioClientTransport({

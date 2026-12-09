@@ -60,6 +60,8 @@ async function currentRevision(client: GitLabClient, input: MrInput) {
   if (
     mrResult.value.iid !== input.mrIid ||
     !Number.isInteger(mrResult.value.project_id) ||
+    typeof mrResult.value.target_branch !== 'string' ||
+    !mrResult.value.target_branch ||
     !latest ||
     !Number.isInteger(latest.id) ||
     latest.state !== 'collected' ||
@@ -77,6 +79,7 @@ async function currentRevision(client: GitLabClient, input: MrInput) {
     };
   }
   return {
+    targetBranch: mrResult.value.target_branch,
     value: {
       project_id: mrResult.value.project_id,
       mr_iid: mrResult.value.iid,
@@ -127,6 +130,7 @@ export async function getGitLabWriteContext(
           checked_at: new Date().toISOString(),
           project_id: current.value.project_id,
           mr_iid: current.value.mr_iid,
+          target_branch: current.targetBranch,
           user: { id: user.value.id, state: user.value.state, locked: user.value.locked },
           membership: {
             project_id: current.value.project_id,

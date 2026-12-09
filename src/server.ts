@@ -1,3 +1,5 @@
+import { listPipelineJobs, listPipelineJobsSchema } from './tools/list_pipeline_jobs.js';
+import { listProjectPipelines, listProjectPipelinesSchema } from './tools/list_project_pipelines.js';
 import {
   getMrApprovalContext,
   getMrApprovalContextSchema,
@@ -64,6 +66,7 @@ const capabilityProfile = process.env.MCP_CAPABILITY_PROFILE ?? 'reviewer';
 if (
   ![
     'legacy',
+    'interactive',
     'reviewer',
     'state_writer',
     'review_publisher',
@@ -127,12 +130,27 @@ const MCP_AUTH_TOKEN = getMcpAuthToken();
  */
 function registerTools(mcpServer: McpServer, gitlabClient: GitLabClient) {
   mcpServer.tool(
+    'list_pipeline_jobs',
+    'List pipeline jobs including retries',
+    listPipelineJobsSchema.shape,
+    (args) => listPipelineJobs(gitlabClient, args),
+  );
+  mcpServer.tool(
+    'list_project_pipelines',
+    'Find push pipelines for an exact project ref and commit SHA',
+    listProjectPipelinesSchema.shape,
+    (args) => listProjectPipelines(gitlabClient, args),
+  );
+  mcpServer.tool(
     'get_mr_approval_context',
     'Read actual approval identity, rules, settings and revision',
     getMrApprovalContextSchema.shape,
     (args) => getMrApprovalContext(gitlabClient, args),
   );
-  if (capabilityProfile === 'mr_approver' && process.env.GITLAB_APPROVAL_WRITE_ENABLED === 'true') {
+  if (
+    ['mr_approver', 'interactive'].includes(capabilityProfile) &&
+    process.env.GITLAB_APPROVAL_WRITE_ENABLED === 'true'
+  ) {
     mcpServer.tool(
       'approve_mr_revision_checked',
       'Approve reviewed SHA with GitLab readback',

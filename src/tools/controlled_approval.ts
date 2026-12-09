@@ -5,13 +5,19 @@ import { type McpToolResult } from '../utils/errors.js';
 import { getGitLabWriteContext } from './controlled_discussions.js';
 import { discussionWriteSchema, writeError, writeResult } from '../utils/discussion_write.js';
 
-export const getMrApprovalContextSchema = discussionWriteSchema.pick({
-  projectId: true,
-  mrIid: true,
-});
-export const approveMrRevisionCheckedSchema = discussionWriteSchema.omit({
-  discussionId: true,
-});
+const targetBranchBinding = {
+  expectedTargetBranch: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Interactive only: bind the exact target branch name and allow its HEAD to advance'),
+};
+export const getMrApprovalContextSchema = discussionWriteSchema
+  .pick({ projectId: true, mrIid: true })
+  .extend(targetBranchBinding);
+export const approveMrRevisionCheckedSchema = discussionWriteSchema
+  .omit({ discussionId: true })
+  .extend(targetBranchBinding);
 type MrInput = z.infer<typeof getMrApprovalContextSchema>;
 const userId = z.number().int().positive();
 const approvalsSchema = z.object({
@@ -34,6 +40,7 @@ const mrSchema = z.object({
 const contextSchema = z.object({
   project_id: userId,
   mr_iid: userId,
+  target_branch: z.string().min(1),
   user: z.object({ id: userId, state: z.string(), locked: z.boolean() }),
   membership: z.object({
     user_id: userId,
@@ -43,6 +50,44 @@ const contextSchema = z.object({
   revision: discussionWriteSchema.shape.expectedRevision,
 });
 const apiPath = (input: MrInput) => `projects/${input.projectId}/merge_requests/${input.mrIid}`;
+type ApprovalSnapshot = z.infer<typeof contextSchema>;
+type ApprovalRevision = ApprovalSnapshot['revision'];
+
+function branchBindingProfileError(input: MrInput): McpToolResult | undefined {
+  if (
+    input.expectedTargetBranch !== undefined &&
+    process.env.MCP_CAPABILITY_PROFILE !== 'interactive'
+  )
+    return writeError(
+      'INTERACTIVE_PROFILE_REQUIRED',
+      'Expected target branch binding is only available in the interactive profile',
+    );
+  return undefined;
+}
+
+function sameApprovalRevision(
+  observed: Record<string, unknown>,
+  expected: ApprovalRevision,
+  allowTargetAdvance: boolean,
+): boolean {
+  return Object.entries(expected).every(
+    ([key, value]) =>
+      (allowTargetAdvance && key === 'target_branch_head_sha') || observed[key] === value,
+  );
+}
+
+function sameApprovalSnapshot(
+  observed: ApprovalSnapshot,
+  expected: ApprovalSnapshot,
+  allowTargetAdvance: boolean,
+): boolean {
+  const { revision: observedRevision, ...observedIdentity } = observed;
+  const { revision: expectedRevision, ...expectedIdentity } = expected;
+  return (
+    JSON.stringify(observedIdentity) === JSON.stringify(expectedIdentity) &&
+    sameApprovalRevision(observedRevision, expectedRevision, allowTargetAdvance)
+  );
+}
 
 export async function getMrApprovalContext(
   client: GitLabClient,
@@ -50,6 +95,8 @@ export async function getMrApprovalContext(
 ): Promise<McpToolResult> {
   if (!getMrApprovalContextSchema.safeParse(input).success)
     return writeError('INVALID_INPUT', 'Numeric MR identity required');
+  const profileError = branchBindingProfileError(input);
+  if (profileError) return profileError;
   const observed = await getGitLabWriteContext(client, input);
   if (observed.isError) return observed;
   const identity = contextSchema.safeParse(JSON.parse(observed.content[0]?.text ?? '{}'));
@@ -62,6 +109,11 @@ export async function getMrApprovalContext(
     ctx.membership.user_id !== ctx.user.id
   )
     return writeError('APPROVAL_UNAVAILABLE', 'Foreign approval identity');
+  if (
+    input.expectedTargetBranch !== undefined &&
+    ctx.target_branch !== input.expectedTargetBranch
+  )
+    return writeError('STALE_REVIEW', 'MR target branch changed before approval');
   const path = apiPath(input);
   const mrResult = await client.request<unknown>(path);
   const approvals = await client.request<unknown>(`${path}/approvals`);
@@ -74,6 +126,7 @@ export async function getMrApprovalContext(
     !state.success ||
     mr.data.project_id !== ctx.project_id ||
     mr.data.iid !== ctx.mr_iid ||
+    mr.data.target_branch !== ctx.target_branch ||
     mr.data.sha !== ctx.revision.head_sha
   )
     return writeError('APPROVAL_UNAVAILABLE', 'MR approval state is incomplete or changed');
@@ -96,7 +149,10 @@ export async function getMrApprovalContext(
   const finalObserved = await getGitLabWriteContext(client, input);
   if (finalObserved.isError) return finalObserved;
   const finalIdentity = contextSchema.safeParse(JSON.parse(finalObserved.content[0]?.text ?? '{}'));
-  if (!finalIdentity.success || JSON.stringify(finalIdentity.data) !== JSON.stringify(ctx))
+  if (
+    !finalIdentity.success ||
+    !sameApprovalSnapshot(finalIdentity.data, ctx, input.expectedTargetBranch !== undefined)
+  )
     return writeError('STALE_REVIEW', 'MR revision or actor changed while evaluating approval');
   const canApprove =
     ctx.user.state === 'active' &&
@@ -120,7 +176,7 @@ export async function getMrApprovalContext(
     project_id: ctx.project_id,
     mr_iid: ctx.mr_iid,
     actor_id: ctx.user.id,
-    ...ctx.revision,
+    ...finalIdentity.data.revision,
     target_branch: mr.data.target_branch,
     state: mr.data.state,
     draft: mr.data.draft,
@@ -148,7 +204,7 @@ export async function approveMrRevisionChecked(
   input: z.infer<typeof approveMrRevisionCheckedSchema>,
 ): Promise<McpToolResult> {
   if (
-    process.env.MCP_CAPABILITY_PROFILE !== 'mr_approver' ||
+    !['mr_approver', 'interactive'].includes(process.env.MCP_CAPABILITY_PROFILE ?? '') ||
     process.env.GITLAB_APPROVAL_WRITE_ENABLED !== 'true'
   )
     return writeError('WRITE_CAPABILITY_REQUIRED', 'Controlled approver capability unavailable');
@@ -156,7 +212,10 @@ export async function approveMrRevisionChecked(
     return writeError('CONFIRMATION_REQUIRED', 'Explicit confirmation required');
   if (!approveMrRevisionCheckedSchema.safeParse(input).success)
     return writeError('INVALID_INPUT', 'Complete expected revision required');
+  const profileError = branchBindingProfileError(input);
+  if (profileError) return profileError;
   const key = apiPath(input);
+  const allowTargetAdvance = input.expectedTargetBranch !== undefined;
   const previous = pending.get(key) ?? Promise.resolve();
   const run = previous
     .catch(() => undefined)
@@ -164,7 +223,7 @@ export async function approveMrRevisionChecked(
       const before = await getMrApprovalContext(client, input);
       if (before.isError) return before;
       const value = JSON.parse(before.content[0]?.text ?? '{}') as Record<string, unknown>;
-      if (Object.entries(input.expectedRevision).some(([k, v]) => value[k] !== v))
+      if (!sameApprovalRevision(value, input.expectedRevision, allowTargetAdvance))
         return writeError('STALE_REVIEW', 'MR revision changed before approval');
       if (
         value.state !== 'opened' ||
@@ -202,7 +261,8 @@ export async function approveMrRevisionChecked(
         );
       const fresh = JSON.parse(after.content[0]?.text ?? '{}') as Record<string, unknown>;
       if (
-        Object.entries(input.expectedRevision).some(([k, v]) => fresh[k] !== v) ||
+        !sameApprovalRevision(fresh, input.expectedRevision, allowTargetAdvance) ||
+        fresh.target_branch !== value.target_branch ||
         fresh.actor_id !== actor ||
         fresh.approval_ready !== true ||
         !(fresh.approved_by as number[]).includes(actor)
